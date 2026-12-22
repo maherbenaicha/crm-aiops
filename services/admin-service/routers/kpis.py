@@ -78,7 +78,7 @@ def kpis(
     start = now - timedelta(hours=hours)
     try:
         # Availability = part du temps où Prometheus a réussi à joindre le service
-        availability = query(f'avg_over_time(up{{job="crm"}}[{hours}h])')
+        availability = query(f'avg by (service) (avg_over_time(up{{job="crm"}}[{hours}h]))')
         current = fetch_metrics()
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Prometheus injoignable : {exc}")

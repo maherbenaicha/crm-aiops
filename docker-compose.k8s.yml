@@ -1,0 +1,33 @@
+# Mode Kubernetes : le CRM tourne dans le cluster kind "aiops" au lieu de Docker Compose.
+# Usage : docker compose -f docker-compose.yml -f docker-compose.k8s.yml up -d
+# (fait automatiquement par k8s/setup.ps1)
+services:
+  # Le CRM n'est plus lancé par Compose (profil jamais activé)
+  customer-service: {profiles: [compose-crm]}
+  sales-service: {profiles: [compose-crm]}
+  order-service: {profiles: [compose-crm]}
+
+  loadgen:
+    depends_on: !reset []
+    environment:
+      - CUSTOMER_URL=http://aiops-control-plane:30001
+      - SALES_URL=http://aiops-control-plane:30002
+      - ORDER_URL=http://aiops-control-plane:30003
+    networks: [default, kind]
+
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus-k8s.yml:/etc/prometheus/prometheus.yml
+    networks: [default, kind]
+
+  maintenance-agent:
+    environment:
+      - EXECUTOR=kubernetes
+      - KUBECONFIG=/kube/config
+    volumes:
+      - ./k8s/kubeconfig-internal:/kube/config:ro
+    networks: [default, kind]
+
+networks:
+  kind:
+    external: true

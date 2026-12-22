@@ -1,0 +1,18 @@
+# Variante utilisée en mode Kubernetes (docker-compose.k8s.yml) :
+# Prometheus rejoint le réseau Docker "kind" et collecte les NodePorts du cluster.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: crm
+    static_configs:
+      - targets: [aiops-control-plane:30001]
+        labels: {service: customer-service}
+      - targets: [aiops-control-plane:30002]
+        labels: {service: sales-service}
+      - targets: [aiops-control-plane:30003]
+        labels: {service: order-service}
+
+  - job_name: aiops
+    static_configs:
+      - targets: [anomaly-agent:8020]

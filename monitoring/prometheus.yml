@@ -2,9 +2,18 @@ global:
   scrape_interval: 5s
 
 scrape_configs:
+  # Le CRM (le "patient"). Le label "service" identifie chaque cible,
+  # y compris dans la métrique "up" (joignable ou non).
   - job_name: crm
     static_configs:
-      - targets:
-          - customer-service:8001
-          - sales-service:8002
-          - order-service:8003
+      - targets: [customer-service:8001]
+        labels: {service: customer-service}
+      - targets: [sales-service:8002]
+        labels: {service: sales-service}
+      - targets: [order-service:8003]
+        labels: {service: order-service}
+
+  # La plateforme AIOps elle-même (score d'anomalie, prédictions)
+  - job_name: aiops
+    static_configs:
+      - targets: [anomaly-agent:8020]

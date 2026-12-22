@@ -14,7 +14,7 @@ LATENCY_P95_THRESHOLD = 2.0  # 2 secondes
 # Une requête PromQL par KPI. Le service est identifié soit par le label
 # "service" (métriques HTTP), soit par "instance" = "customer-service:8001".
 QUERIES = {
-    "up": 'up{job="crm"}',
+    "up": 'min by (service) (up{job="crm"})',
     "error_rate": (
         'sum by (service) (rate(http_requests_total{status=~"5.."}[1m]))'
         " / sum by (service) (rate(http_requests_total[1m]))"
@@ -23,8 +23,8 @@ QUERIES = {
         "histogram_quantile(0.95, sum by (le, service)"
         " (rate(http_request_duration_seconds_bucket[1m])))"
     ),
-    "cpu_percent": 'rate(process_cpu_seconds_total{job="crm"}[1m]) * 100',
-    "memory_mb": 'process_resident_memory_bytes{job="crm"} / 1024 / 1024',
+    "cpu_percent": 'avg by (service) (rate(process_cpu_seconds_total{job="crm"}[1m])) * 100',
+    "memory_mb": 'avg by (service) (process_resident_memory_bytes{job="crm"}) / 1024 / 1024',
 }
 
 

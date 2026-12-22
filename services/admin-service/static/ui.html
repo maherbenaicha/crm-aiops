@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Console AIOps — Validation humaine</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #1d2330; }
+  header { background: #1d2330; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+  main { padding: 20px 24px; display: grid; gap: 20px; grid-template-columns: 1fr 1fr; }
+  section { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px #0001; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .UP, .EXECUTED, .RESOLVED { background: #dcf5e3; color: #11663a; }
+  .DEGRADED, .PENDING, .MAJOR, .INVESTIGATING { background: #fff1cc; color: #8a5a00; }
+  .DOWN, .FAILED, .CRITICAL, .REJECTED, .OPEN { background: #fde0e0; color: #a11; }
+  .UNKNOWN, .MINOR, .APPROVED { background: #e6ebf5; color: #334; }
+  .card { border: 1px solid #e3e5ea; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card p { margin: 6px 0; font-size: 14px; }
+  button { border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  .ok { background: #11663a; color: #fff; } .ko { background: #a11; color: #fff; margin-left: 8px; }
+  .muted { color: #6b7280; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Console AIOps — CRM</strong>
+  <label>Administrateur : <select id="admin"></select></label>
+</header>
+<main>
+  <section class="wide"><h2>Actions proposées par l'IA — en attente de validation</h2><div id="pending"></div></section>
+  <section><h2>État des services</h2><table id="services"></table></section>
+  <section><h2>Incidents récents</h2><table id="incidents"></table></section>
+  <section class="wide"><h2>Historique des décisions</h2><table id="history"></table></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const badge = (v) => `<span class="badge ${v}">${v}</span>`;
+const esc = (s) => String(s ?? "—").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+const get = (url) => fetch(url).then((r) => r.json());
+
+async function decide(id, verdict) {
+  const comment = $(`comment-${id}`).value || null;
+  const r = await fetch(`/proposals/${id}/${verdict}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ admin_id: Number($("admin").value), comment }),
+  });
+  if (!r.ok) console.log((await r.json()).detail);
+  refresh();
+}
+
+async function refresh() {
+  const [services, incidents, proposals] = await Promise.all([get("/services"), get("/incidents"), get("/proposals")]);
+  $("services").innerHTML = "<tr><th>Service</th><th>État</th></tr>" +
+    services.map((s) => `<tr><td>${esc(s.name)}</td><td>${badge(s.status)}</td></tr>`).join("");
+  $("incidents").innerHTML = "<tr><th>#</th><th>Service</th><th>Sévérité</th><th>Statut</th><th>Description</th></tr>" +
+    incidents.slice(0, 8).map((i) => `<tr><td><a href="/incidents/${i.id}/report?format=markdown" target="_blank">${i.id}</a></td>
+      <td>${esc(i.service.name)}</td><td>${badge(i.severity)}</td><td>${badge(i.status)}</td>
+      <td class="muted">${esc(i.description.split("\n")[0])}</td></tr>`).join("");
+  const pending = proposals.filter((p) => p.status === "PENDING");
+  $("pending").innerHTML = pending.length ? pending.map((p) => {
+    const d = p.diagnosis || {};
+    const conf = d.confidence != null ? Math.round(d.confidence * 100) + " %" : "—";
+    return `<div class="card">
+      <p><strong>Incident #${p.incident_id} — ${esc(d.service)}</strong> : action proposée
+        <strong>${p.action.toUpperCase()}</strong>${p.replicas ? ` (${p.replicas} réplicas)` : ""}</p>
+      <p>🧠 <strong>Cause probable :</strong> ${esc(d.probable_cause)} <span class="muted">(confiance ${conf}, mode ${esc(d.mode)})</span></p>
+      <p class="muted">${esc(d.explanation)}</p>
+      <p class="muted">Justification : ${esc(d.justification)} — Sources : ${esc((d.sources || []).join(", "))}</p>
+      <input id="comment-${p.id}" placeholder="Commentaire (optionnel)" size="40">
+      <button class="ok" onclick="decide(${p.id}, 'approve')">✔ Approuver</button>
+      <button class="ko" onclick="decide(${p.id}, 'reject')">✖ Rejeter</button>
+    </div>`;
+  }).join("") : '<p class="muted">Aucune action en attente.</p>';
+  $("history").innerHTML = "<tr><th>#</th><th>Incident</th><th>Action</th><th>Statut</th><th>Par</th><th>Résultat</th></tr>" +
+    proposals.filter((p) => p.status !== "PENDING").slice(0, 10).map((p) => `<tr><td>${p.id}</td><td>${p.incident_id}</td>
+      <td>${p.action}</td><td>${badge(p.status)}</td><td>${esc(p.decided_by?.name)}</td>
+      <td class="muted">${esc(p.result)}</td></tr>`).join("");
+}
+
+get("/admins").then((admins) => {
+  $("admin").innerHTML = admins.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+});
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
