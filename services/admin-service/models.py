@@ -33,6 +33,14 @@ class TicketStatus(str, enum.Enum):
     DONE = "DONE"
 
 
+class ProposalStatus(str, enum.Enum):
+    PENDING = "PENDING"      # proposée par l'IA, en attente d'un humain
+    APPROVED = "APPROVED"    # validée : envoyée au Maintenance Agent
+    REJECTED = "REJECTED"    # refusée par l'administrateur
+    EXECUTED = "EXECUTED"    # exécutée avec succès
+    FAILED = "FAILED"        # exécution en échec
+
+
 class Admin(Base):
     __tablename__ = "admins"
 
@@ -78,6 +86,7 @@ class Incident(Base):
 
     service: Mapped["Service"] = relationship(back_populates="incidents")
     tickets: Mapped[list["Ticket"]] = relationship(back_populates="incident")
+    proposals: Mapped[list["ActionProposal"]] = relationship(back_populates="incident")
 
 
 class Ticket(Base):
@@ -101,3 +110,27 @@ class Ticket(Base):
 
     incident: Mapped["Incident"] = relationship(back_populates="tickets")
     admin: Mapped["Admin | None"] = relationship(back_populates="tickets")
+
+class ActionProposal(Base):
+    """Action de maintenance proposée par l'IA : rien n'est exécuté sans validation humaine."""
+    __tablename__ = "action_proposals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id"))
+    action: Mapped[str] = mapped_column(String(20))          # restart | scale | rollback | none
+    replicas: Mapped[int | None] = mapped_column()
+    diagnosis: Mapped[dict | None] = mapped_column(JSON)       # réponse complète du Diagnosis Agent
+    status: Mapped[ProposalStatus] = mapped_column(
+        Enum(ProposalStatus, native_enum=False), default=ProposalStatus.PENDING
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    comment: Mapped[str | None] = mapped_column(Text)
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"))
+    result: Mapped[str | None] = mapped_column(Text)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    incident: Mapped["Incident"] = relationship(back_populates="proposals")
+    decided_by: Mapped["Admin | None"] = relationship()
+    ticket: Mapped["Ticket | None"] = relationship()

@@ -1,0 +1,18 @@
+# Cluster Kubernetes local "aiops" (kind = Kubernetes IN Docker : chaque nœud est un conteneur).
+# Les NodePorts 30001-30003 sont publiés sur les ports 8001-8003 de Windows,
+# exactement comme en mode Docker Compose : les commandes de chaos ne changent pas.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: aiops
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30001, hostPort: 8001}
+      - {containerPort: 30002, hostPort: 8002}
+      - {containerPort: 30003, hostPort: 8003}
+# Docker Desktop (WSL2) de ce poste utilise encore les cgroups v1 : les kubelet récents
+# refusent de démarrer dessus par défaut. On l'autorise explicitement.
+kubeadmConfigPatches:
+  - |
+    kind: KubeletConfiguration
+    failCgroupV1: false

@@ -86,11 +86,14 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://admin:admin@admin-db:5432/crm_admin
       - PROMETHEUS_URL=http://prometheus:9090
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       admin-db:
         condition: service_healthy
       prometheus:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully   # les topics doivent exister
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health')"]
       interval: 10s
@@ -138,14 +141,100 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        for topic in aiops.service-status aiops.incidents; do
+        for topic in aiops.service-status aiops.incidents aiops.anomalies aiops.actions; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 1
         done
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
     restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Générateur de trafic : simule les utilisateurs du CRM
+  # ---------------------------------------------------------------------------
+  loadgen:
+    build: ./services/loadgen
+    image: crm/loadgen:1.0
+    environment:
+      - RPS=6
+    depends_on:
+      customer-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Agents IA (phases 6 à 9)
+  # ---------------------------------------------------------------------------
+  anomaly-agent:                      # phase 6 : Isolation Forest + prédiction
+    build: ./services/anomaly-agent
+    image: crm/anomaly-agent:1.0
+    ports:
+      - "8020:8020"
+    environment:
+      - PROMETHEUS_URL=http://prometheus:9090
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  qdrant:                             # phase 7 : base vectorielle du RAG
+    image: qdrant/qdrant:v1.20.4
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  diagnosis-agent:                    # phase 7 : RAG + LLM
+    build: ./services/diagnosis-agent
+    image: crm/diagnosis-agent:1.0
+    ports:
+      - "8030:8030"
+    environment:
+      - QDRANT_URL=http://qdrant:6333
+      - ADMIN_SERVICE_URL=http://admin-service:8010
+      - ANOMALY_AGENT_URL=http://anomaly-agent:8020
+      # Clé Claude facultative (fichier .env) : sans elle, diagnostic par règles
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-claude-opus-5-5}
+    depends_on:
+      - qdrant
+      - admin-service
+    restart: unless-stopped
+
+  maintenance-agent:                  # phase 8 : exécute les actions validées
+    build: ./services/maintenance-agent
+    image: crm/maintenance-agent:1.0
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ADMIN_SERVICE_URL=http://admin-service:8010
+      - EXECUTOR=docker               # "kubernetes" avec docker-compose.k8s.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # pour "docker restart"
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  orchestrator:                       # phase 9 : chef d'orchestre des agents
+    build: ./services/orchestrator
+    image: crm/orchestrator:1.0
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ADMIN_SERVICE_URL=http://admin-service:8010
+      - DIAGNOSIS_AGENT_URL=http://diagnosis-agent:8030
+    volumes:
+      - ./reports:/reports            # rapports d'incident générés automatiquement
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 volumes:
   grafana-data:
   admin-db-data:
   prometheus-data:
   kafka-data:
+  qdrant-data:

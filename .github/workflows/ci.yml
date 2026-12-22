@@ -1,0 +1,43 @@
+# Intégration continue (phase 10) : à chaque push, on vérifie le code,
+# on lance les tests unitaires et on construit toutes les images Docker.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install ruff
+      - run: ruff check services --select E9,F   # erreurs de syntaxe et noms indéfinis
+
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [admin-service, anomaly-agent]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -q
+
+  build:
+    runs-on: ubuntu-latest
+    needs: [lint, tests]
+    strategy:
+      matrix:
+        service: [customer-service, sales-service, order-service, admin-service, loadgen,
+                  anomaly-agent, diagnosis-agent, maintenance-agent, orchestrator]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t crm/${{ matrix.service }}:ci services/${{ matrix.service }}

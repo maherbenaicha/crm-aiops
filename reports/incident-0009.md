@@ -1,0 +1,36 @@
+# Rapport d'intervention — Incident #9
+
+- **Service** : sales-service
+- **Sévérité** : CRITICAL
+- **Statut** : RESOLVED
+- **Détecté le** : 2026-12-18T14:22:03.635054+00:00
+- **Résolu le** : 2026-12-18T14:45:33.372213+00:00
+- **Temps de réparation** : 23 min 30 s
+
+## Constat
+
+sales-service est DOWN : Prometheus ne parvient plus à le joindre.
+
+## Métriques au moment de la détection
+
+| KPI | Valeur |
+|---|---|
+| Joignable (up) | NON |
+| Taux d'erreur | 0.0% |
+| Latence p95 | 0.05 s |
+| CPU | 0.8 % |
+
+## Diagnostic et actions proposées par l'IA
+
+### Proposition #4 — restart (PENDING)
+
+- **Cause probable** : Service injoignable (DOWN) (confiance 60%, mode rules)
+- **Raisonnement** : Règles : CPU 1 %, erreurs 0%, latence p95 0.05 s.
+- **Sources (RAG)** : 04-service-down
+- **Décision humaine** : en attente de validation
+- **Résultat d'exécution** : —
+
+## Interventions
+
+Aucune intervention enregistrée.
+_Rapport généré automatiquement le 2026-12-18T14:45:34.686359+00:00_

@@ -1,9 +1,10 @@
 """Schémas Pydantic : ce qui entre dans l'API et ce qui en sort."""
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from models import IncidentStatus, ServiceStatus, Severity, TicketStatus
+from models import IncidentStatus, ProposalStatus, ServiceStatus, Severity, TicketStatus
 
 
 class ORM(BaseModel):
@@ -69,6 +70,14 @@ class IncidentUpdate(BaseModel):
     status: IncidentStatus
 
 
+class IncidentCreate(BaseModel):
+    """Incident ouvert par un agent (ex. panne PRÉDITE par l'Anomaly Agent)."""
+    service: str
+    severity: Severity = Severity.MINOR
+    description: str = Field(min_length=1)
+    metrics_snapshot: dict | None = None
+
+
 # --- Tickets ----------------------------------------------------------------
 class TicketCreate(BaseModel):
     action: str = Field(min_length=1, description="Intervention à réaliser")
@@ -96,3 +105,41 @@ class TicketOut(ORM):
     created_at: datetime
     assigned_at: datetime | None
     closed_at: datetime | None
+
+
+# --- Propositions d'actions (validation humaine) ------------------------------
+class ProposalCreate(BaseModel):
+    action: Literal["restart", "scale", "rollback", "none"]
+    replicas: int | None = Field(default=None, ge=1, le=10)
+    diagnosis: dict | None = None
+
+
+class ProposalDecision(BaseModel):
+    admin_id: int
+    comment: str | None = None
+
+
+class ProposalResult(BaseModel):
+    success: bool
+    output: str = Field(min_length=1)
+
+
+class ProposalVerification(BaseModel):
+    effective: bool
+    note: str = Field(min_length=1)
+
+
+class ProposalOut(ORM):
+    id: int
+    incident_id: int
+    action: str
+    replicas: int | None
+    diagnosis: dict | None
+    status: ProposalStatus
+    created_at: datetime
+    decided_by: AdminBrief | None
+    decided_at: datetime | None
+    comment: str | None
+    ticket_id: int | None
+    result: str | None
+    executed_at: datetime | None

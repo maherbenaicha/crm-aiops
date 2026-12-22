@@ -53,8 +53,32 @@ def build_report(incident: Incident) -> dict:
             }
             for t in sorted(incident.tickets, key=lambda t: t.id)
         ],
+        "ai_proposals": [
+            {
+                "proposal_id": p.id,
+                "action": p.action,
+                "replicas": p.replicas,
+                "status": p.status.value,
+                "probable_cause": (p.diagnosis or {}).get("probable_cause"),
+                "explanation": (p.diagnosis or {}).get("explanation"),
+                "confidence": (p.diagnosis or {}).get("confidence"),
+                "mode": (p.diagnosis or {}).get("mode"),
+                "sources": (p.diagnosis or {}).get("sources", []),
+                "decided_by": p.decided_by.name if p.decided_by else None,
+                "comment": p.comment,
+                "result": p.result,
+            }
+            for p in sorted(incident.proposals, key=lambda p: p.id)
+        ],
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def _decision(p: dict) -> str:
+    if p["decided_by"] is None:
+        return "écartée automatiquement" if p["status"] == "REJECTED" else "en attente de validation"
+    verb = "rejetée" if p["status"] == "REJECTED" else "approuvée"
+    return f"{verb} par {p['decided_by']}"
 
 
 def report_to_markdown(r: dict) -> str:
@@ -80,6 +104,22 @@ def report_to_markdown(r: dict) -> str:
             if key in r["metrics_at_detection"]:
                 lines.append(f"| {label} | {fmt(r['metrics_at_detection'][key])} |")
         lines.append("")
+
+    if r.get("ai_proposals"):
+        lines += ["## Diagnostic et actions proposées par l'IA", ""]
+        for p in r["ai_proposals"]:
+            conf = f"{p['confidence']:.0%}" if p["confidence"] is not None else "—"
+            lines += [
+                f"### Proposition #{p['proposal_id']} — {p['action']} ({p['status']})",
+                "",
+                f"- **Cause probable** : {p['probable_cause'] or '—'} (confiance {conf}, mode {p['mode'] or '—'})",
+                f"- **Raisonnement** : {p['explanation'] or '—'}",
+                f"- **Sources (RAG)** : {', '.join(p['sources']) or '—'}",
+                f"- **Décision humaine** : {_decision(p)}"
+                + (f" — « {p['comment']} »" if p["comment"] else ""),
+                f"- **Résultat d'exécution** : {p['result'] or '—'}",
+                "",
+            ]
 
     lines += ["## Interventions", ""]
     if not r["interventions"]:
